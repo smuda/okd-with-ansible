@@ -69,6 +69,9 @@ the installer configures `apiVIPs` and `ingressVIPs` by
 resolving `api.<cluster>.<domain>` and
 `*.apps.<cluster>.<domain>` from DNS. OpenShift then
 manages these VIPs across master nodes automatically.
+The two names must therefore resolve to different addresses,
+and each must be an unused address. See the DNS records in
+[Preparation](#preparation) step 3.
 
 When `lbs_loadbalancer_configure` is `false`, the playbook
 skips all external LBS provisioning (HAProxy, Nginx,
@@ -124,7 +127,8 @@ the hostname `registry.okd4.example.com` needs to be setup in DNS.
    }
    ```
 3. Set up DNS with the following entries (of course, adjust
-   addresses to your infrastructure):
+   addresses to your infrastructure). The table below is for an
+   external Load Balancer on the Infra Host (infra1):
 
    | hostname                       | Address                        |
    |--------------------------------|--------------------------------| 
@@ -138,11 +142,53 @@ the hostname `registry.okd4.example.com` needs to be setup in DNS.
    | master3.okd4.example.com	    | 192.168.60.183                 |
    | worker1.okd4.example.com       | 192.168.60.184                 |
 
-   If you're using pihole (as I do), increase rate limiting, create `/etc/dnsmasq.d/99-openshift.conf`
-   with the following content and restart dns (`pihole reloaddns`)
+   With the
+   [internal load balancer](#using-openshifts-internal-load-balancer)
+   there is no Infra Host. `api` and `api-int` point to the API
+   VIP, and `*.apps` points to a separate ingress VIP. Both VIPs
+   must be unused addresses, not a node's. The node records stay
+   as in the table above:
+
+   | hostname                 | Address                      |
+   |--------------------------|------------------------------|
+   | api.okd4.example.com     | 192.168.60.185 (API VIP)     |
+   | api-int.okd4.example.com | 192.168.60.185 (API VIP)     |
+   | *.apps.okd4.example.com  | 192.168.60.186 (ingress VIP) |
+
+   If you're using pihole (as I do), increase rate limiting and add
+   the `.apps` wildcard, pointing at the address `*.apps` resolves
+   to: `192.168.60.180` (infra1) with an external Load Balancer, or
+   the ingress VIP (`192.168.60.186`) with the internal one.
+
+   On Pi-hole 6, add the wildcard to `misc.dnsmasq_lines`. Setting
+   that list replaces all its entries, so read the current list
+   first and pass every existing entry back. Reading needs `sudo`:
+   without it, the command prints `[]` even when entries are
+   configured.
+
+   ```shell
+   # Read the current entries
+   sudo pihole-FTL --config misc.dnsmasq_lines
+   # Back up the configuration
+   sudo cp -p /etc/pihole/pihole.toml /etc/pihole/pihole.toml.bak
+   # Set the full list, existing entries included
+   sudo pihole-FTL --config misc.dnsmasq_lines \
+     '["<existing entries>",
+       "address=/.apps.okd4.example.com/<*.apps address>"]'
+   # Verify
+   dig +short foo.apps.okd4.example.com
    ```
-   address=/.apps.okd4.example.com/192.168.60.180
-   ```
+
+   `dig` should print the wildcard address. If the list was empty,
+   leave out `"<existing entries>",`.
+
+   Pi-hole 6 only reads files in `/etc/dnsmasq.d` when
+   `misc.etc_dnsmasq_d` is `true`. It defaults to `false`, so the
+   files are ignored with no error. Setting `misc.etc_dnsmasq_d` to
+   `true` is an alternative, but it is untested.
+
+   On older Pi-hole versions, create `/etc/dnsmasq.d/99-openshift.conf`
+   with the `address=` line above and run `pihole reloaddns`.
 
    If your DNS cannot handle wildcards, add these entries as CNAME, pointing to app.okd4.example.com:
 
