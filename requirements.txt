@@ -1,6 +1,6 @@
 ansible-compat==26.11.0
 ansible-core==2.22.0
-ansible-lint==26.11.0
+ansible-lint==26.11.1
 kubernetes==37.0.3
 molecule==26.11.0
 molecule-plugins==26.11.0
